@@ -35,8 +35,19 @@ def convert_to_parsed_chat_completion_response(
                     **choice.message.model_dump(),
                     parsed=None
                 )
+                finish_reason = getattr(choice.finish_reason, "value", choice.finish_reason)
+                allow_partial_content = finish_reason == "length"
+
+                def parse_content(text: str) -> CustomPydanticModel | None:
+                    try:
+                        return pydantic_model_from_json(json.loads(text), response_format)
+                    except json.JSONDecodeError:
+                        if allow_partial_content:
+                            return None
+                        raise
+
                 if isinstance(parsed_message.content, str):
-                    parsed_message.parsed = pydantic_model_from_json(json.loads(parsed_message.content), response_format)
+                    parsed_message.parsed = parse_content(parsed_message.content)
                 elif parsed_message.content is None:
                     parsed_message.parsed = None
                 elif isinstance(parsed_message.content, list):
@@ -48,7 +59,7 @@ def convert_to_parsed_chat_completion_response(
                     if not final_text:
                         parsed_message.parsed = None
                     else:
-                        parsed_message.parsed = pydantic_model_from_json(json.loads(final_text), response_format)
+                        parsed_message.parsed = parse_content(final_text)
                 else:
                     raise TypeError(f"Unexpected type for message.content: {type(parsed_message.content)}")
                 choice_dict = choice.model_dump()

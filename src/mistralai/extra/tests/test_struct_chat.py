@@ -1,3 +1,4 @@
+import json
 import unittest
 from ..struct_chat import (
     convert_to_parsed_chat_completion_response,
@@ -189,6 +190,41 @@ class TestConvertToParsedChatCompletionResponse(unittest.TestCase):
                     errors[0]["msg"],
                     f"Expected a JSON object to parse into MathDemonstration, got a JSON {json_type}",
                 )
+
+
+    def test_convert_keeps_partial_content_when_finish_reason_is_length(self):
+        for content in ['{"number":', [TextChunk(text='{"number":')]]:
+            with self.subTest(content=content):
+                response = mock_cc_response.model_copy(deep=True)
+                assert response.choices is not None
+                assert response.choices[0].message is not None
+                response.choices[0].message.content = content
+                response.choices[0].finish_reason = "length"
+
+                output = convert_to_parsed_chat_completion_response(
+                    response, MathDemonstration
+                )
+                choice = output.choices[0]
+                assert choice.message is not None
+                self.assertEqual(choice.finish_reason, "length")
+                self.assertEqual(choice.message.content, content)
+                self.assertIsNone(choice.message.parsed)
+
+    def test_convert_still_parses_valid_json_when_finish_reason_is_length(self):
+        response = mock_cc_response.model_copy(deep=True)
+        response.choices[0].finish_reason = "length"
+        output = convert_to_parsed_chat_completion_response(
+            response, MathDemonstration
+        )
+        choice = output.choices[0]
+        assert choice.message is not None
+        self.assertEqual(choice.message.parsed, expected_response.choices[0].message.parsed)
+
+    def test_convert_still_raises_on_malformed_json_when_finish_reason_is_stop(self):
+        response = mock_cc_response.model_copy(deep=True)
+        response.choices[0].message.content = '{"number":'
+        with self.assertRaises(json.JSONDecodeError):
+            convert_to_parsed_chat_completion_response(response, MathDemonstration)
 
 
 if __name__ == "__main__":
